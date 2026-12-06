@@ -29,6 +29,12 @@
 //! In both host modes the host sends the document to edit, so no sample opens, saves are handed
 //! to the host rather than downloaded, the host guards leaving the page, and `?author=` names the
 //! user for comments and tracked changes.
+//!
+//! `&file=minimal` (storytold/wordcraft#9127) says the host owns the document: the window edits the one document the
+//! host sends and nothing else (`wordcraft_ui_egui::WordApp::host_owns_document`). It starts on a
+//! blank page instead of File › Home, File keeps Info, Save, Save As, Print, Export and Options,
+//! New, Open and Close are off, and a document dropped on the window is refused. The host's file
+//! then comes in as an open of bytes, not as a drop, so it is told apart from the user's drops.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -75,9 +81,9 @@ impl Bridge {
     }
 
     /// Report unsaved changes to the host page, hear the files it sends, and let [`HostedFiles`]
-    /// hand it the saves.
-    pub fn connect(&self, services: &mut Services, intake: IntakeSender) {
-        self.listen(intake);
+    /// hand it the saves. `owns_document` is `&file=minimal`'s: the host's file opens as bytes.
+    pub fn connect(&self, services: &mut Services, intake: IntakeSender, owns_document: bool) {
+        self.listen(intake, owns_document);
         BRIDGE.with(|b| *b.borrow_mut() = Some(self.clone()));
         // The crate does not repeat a state it already reported.
         let host = self.host.clone();
@@ -106,21 +112,23 @@ impl Bridge {
         self.host.post_save(&name, bytes, None, save_as)
     }
 
-    /// Hear `wordcraft:open` and queue the file like a dropped one.
-    fn listen(&self, intake: IntakeSender) {
+    /// Hear `wordcraft:open` and queue the file like a dropped one, or, when the host owns the
+    /// document, as an open of bytes.
+    fn listen(&self, intake: IntakeSender, owns_document: bool) {
         self.host.listen(move |message| {
             if let Message::Open { name, data } = message {
-                deliver_open(&intake, name.as_deref().unwrap_or("document"), &data);
+                deliver_open(&intake, name.as_deref().unwrap_or("document"), &data, owns_document);
             }
         });
     }
 }
 
-/// The file an open message carries, queued for the next frame like a dropped file. A host's file
-/// is untrusted input: an oversized one is refused before it is copied into the app's memory (the
-/// data's own length, not the host's claim). The crate has cleaned the name (and cut it to 255
-/// characters); a missing one comes as `None` and becomes `Document.docx`.
-fn deliver_open(intake: &IntakeSender, name: &str, data: &FileData) {
+/// The file an open message carries, queued for the next frame like a dropped file, or as an open
+/// of bytes when the host owns the document (`owns_document`), whose window refuses dropped
+/// documents. A host's file is untrusted input: an oversized one is refused before it is copied into the app's
+/// memory (the data's own length, not the host's claim). The crate has cleaned the name (and cut
+/// it to 255 characters); a missing one comes as `None` and becomes `Document.docx`.
+fn deliver_open(intake: &IntakeSender, name: &str, data: &FileData, owns_document: bool) {
     let name = if name == "document" { DEFAULT_NAME } else { name }.to_string();
     let FileData::Bytes(array) = data else {
         log::warn!("host file {name} came as a File; WordCraft reads bytes only; not opened");
@@ -130,8 +138,12 @@ fn deliver_open(intake: &IntakeSender, name: &str, data: &FileData) {
         log::warn!("host file is {} bytes, over the {} MiB host open limit; not opened", data.size(), MAX_OPEN_BYTES >> 20);
         return;
     }
-    let file = DroppedFile { path: None, name, bytes: Some(Arc::from(array.to_vec())) };
-    intake.dropped(vec![file]);
+    let bytes: Arc<[u8]> = Arc::from(array.to_vec());
+    if owns_document {
+        intake.open_bytes(name, bytes);
+    } else {
+        intake.dropped(vec![DroppedFile { path: None, name, bytes: Some(bytes) }]);
+    }
 }
 
 /// The files of a hosted page: reads go to the browser's files, but a save goes to the host page,

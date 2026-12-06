@@ -42,6 +42,8 @@ pub fn start() {
         // in instead: it runs WordCraft in its own document and talks over DOM `CustomEvent`s
         // on the canvas (`host`). The host guards leaving the page, so this one doesn't.
         let bridge = crate::host::Bridge::detect(&canvas);
+        // `&file=minimal` with a host (storytold/wordcraft#9127): the host owns the one document the window edits.
+        let owns_document = bridge.is_some() && query_param("file").as_deref() == Some("minimal");
         let app_bridge = bridge.clone();
         let dirty = Rc::new(Cell::new(false));
         let mut options = eframe::WebOptions::default();
@@ -121,12 +123,13 @@ pub fn start() {
                     let messages = Rc::new(RefCell::new(Vec::new()));
                     let mut services = services(&host, ctx.clone(), dirty, messages.clone(), intake);
                     if let Some(bridge) = &app_bridge {
-                        bridge.connect(&mut services, sender.clone());
+                        bridge.connect(&mut services, sender.clone(), owns_document);
                     }
                     let requests = crate::api::install(ctx.clone());
                     let mut app =
                         WordApp::new(session, services).with_host(host).with_settings(settings.clone()).with_control(ControlChannel::new(requests));
                     app.autosave = false;
+                    app.host_owns_document = owns_document;
                     app.tell_about_font_downloads();
                     // A region chosen in File › Options replaces the browser's for the first blank
                     // document too (#838).
@@ -134,7 +137,8 @@ pub fn start() {
                         let doc = app.session.blank_document();
                         app.session.set_document(doc);
                     }
-                    // No document to show: start on File › Home, as the desktop app does (#766).
+                    // No document to show: start on File › Home, as the desktop app does (#766), unless
+                    // the host owns the document it is about to send (storytold/wordcraft#9127).
                     if !sample {
                         app.start_screen();
                     }

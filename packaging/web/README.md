@@ -92,6 +92,13 @@ and guard leaving the page while changes are unsaved. `&author=` on the iframe's
 user for the comments and tracked changes the app creates. Opening `?host=parent` outside an
 iframe gives the normal app with downloads.
 
+`&file=minimal` (storytold/wordcraft#9127) says the host owns the document: the window edits only
+the file the page sends. It starts on a blank page rather than File › Home, until the page's
+`wordcraft:open` replaces it. File keeps Info, Save, Save As, Print, Export and Options. New,
+Open, Close and New Window are greyed out and refused (scripts included). A document dropped on
+the window is refused, but pictures, fonts and recipient lists still go in. Saves reach the page
+as `wordcraft:save` as usual. The flag does nothing without a host.
+
 ## Same-document host mode (no iframe)
 
 A host application can also run WordCraft from its own document: it loads the wasm-bindgen module

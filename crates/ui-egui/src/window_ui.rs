@@ -189,6 +189,7 @@ impl WordApp {
             saves_in_flight: _,
             recovery_seen: _,
             no_document: _,
+            host_owns_document: _,
             windows: _,
             print_document: _,
             clipboard_published: _,

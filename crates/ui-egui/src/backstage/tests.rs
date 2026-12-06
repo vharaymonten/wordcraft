@@ -644,6 +644,22 @@ fn backstage_save_navigates_to_save_as_when_unnamed() {
     assert_eq!(h.state().ui.backstage_page, "saveAs");
 }
 
+/// storytold/wordcraft#9127: when a host owns the document, File keeps only that document's pages.
+/// It opens on Info even when Home is asked for by name, and offers no way to another document.
+#[test]
+fn a_host_owned_document_keeps_only_its_own_pages() {
+    let mut a = new_app();
+    a.host_owns_document = true;
+    let h = file_page(a, "home");
+    assert_eq!(h.state().ui.backstage_page, "info", "File opens on Info, not Home");
+    for page in ["Info", "Save", "Save As", "Print", "Export", "Options"] {
+        assert!(h.query_all_by_label(page).next().is_some(), "File keeps {page}");
+    }
+    for page in ["New", "Open", "Recover", "Close"] {
+        assert!(h.query_all_by_label(page).next().is_none(), "File has no {page}");
+    }
+}
+
 /// Repro: a brand-new document, typed text, File > Save (unnamed) > Save As page > Browse…,
 /// answered by the file service, should land back on the document, not the "no document" screen.
 #[test]

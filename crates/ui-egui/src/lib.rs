@@ -44,6 +44,7 @@ pub mod equation_tab;
 pub mod file_dialogs;
 pub mod font_download;
 pub mod format_shape;
+pub(crate) mod host_document;
 pub mod i18n;
 pub mod icons;
 pub mod ink;
@@ -550,6 +551,9 @@ pub struct WordApp {
     /// the session's document, no document is open: the window shows no page and only the File
     /// tab, Help and settings work. See [`WordApp::has_document`].
     no_document: Option<u64>,
+    /// A host owns the document (storytold/wordcraft#9127, [`host_document`]): the window edits the one document the
+    /// host sends and refuses New, Open and Close. Set once at start by the web shell.
+    pub host_owns_document: bool,
     /// The document the window's per-document state belongs to; when the session's active
     /// document is another, [`WordApp::sync_document`] puts that state aside and brings the
     /// other's.

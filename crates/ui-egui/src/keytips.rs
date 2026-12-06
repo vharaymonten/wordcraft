@@ -509,12 +509,16 @@ impl KeytipCache {
     }
 }
 
-/// The Backstage's pages as cached static keytip controls.
-fn backstage_controls() -> &'static [KeytipControl<'static>] {
-    static CONTROLS: OnceLock<Vec<KeytipControl<'static>>> = OnceLock::new();
-    CONTROLS.get_or_init(|| {
+/// The Backstage's pages as cached static keytip controls; a host-owned document's File (storytold/wordcraft#9127) has
+/// only the pages it keeps.
+fn backstage_controls(host_owns_document: bool) -> &'static [KeytipControl<'static>] {
+    static ALL: OnceLock<Vec<KeytipControl<'static>>> = OnceLock::new();
+    static HOST_OWNED: OnceLock<Vec<KeytipControl<'static>>> = OnceLock::new();
+    let controls = if host_owns_document { &HOST_OWNED } else { &ALL };
+    controls.get_or_init(|| {
         crate::backstage::KEYTIPS
             .iter()
+            .filter(|(page, _)| !host_owns_document || crate::host_document::keeps_page(page))
             .map(|(page, letter)| {
                 KeytipControl::new(CommandRef::with_params("ui.backstage", serde_json::json!({ "page": page })), page, Some(letter))
             })
@@ -550,7 +554,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut WordApp, ribbon: &RibbonOutput<String>
         }
         None => KeytipCache::new(app, &app.ui.tab),
     };
-    let controls: &[KeytipControl<'_>] = if app.ui.backstage { backstage_controls() } else { &cache.tab_controls };
+    let controls: &[KeytipControl<'_>] = if app.ui.backstage { backstage_controls(app.host_owns_document) } else { &cache.tab_controls };
     let sequences = sequences(app.ui.backstage);
     // A hidden toolbar has no badges, and a disabled command's button has none to press.
     let digits: Vec<CommandRef> = if app.ui.quick_access_toolbar {

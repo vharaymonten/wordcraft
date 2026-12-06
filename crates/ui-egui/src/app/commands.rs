@@ -39,6 +39,10 @@ impl WordApp {
     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        // Before Close can ask Save / Don't Save / Cancel about a document it may not close (storytold/wordcraft#9127).
+        if let Some(error) = self.host_document_error(id, &params) {
+            return Err(error);
+        }
         if id == "file.close"
             && let Some(result) = self.raise_closing()
         {
@@ -195,6 +199,9 @@ impl WordApp {
     fn execute_command(&mut self, id: &str, params: Value, bitmap_if_empty: bool) -> Result<Value, String> {
         self.clear_command_targets(id);
         if let Some(error) = self.document_required_error(id) {
+            return Err(error);
+        }
+        if let Some(error) = self.host_document_error(id, &params) {
             return Err(error);
         }
         if let Some(r) = self.ui_command(id, &params) {
@@ -672,7 +679,8 @@ impl WordApp {
             }
             "ui.backstage" => {
                 self.ui.backstage = p.get("value").and_then(Value::as_bool).unwrap_or(!self.ui.backstage);
-                if let Some(pg) = s("page") {
+                // A host-owned document's File has only its own pages (storytold/wordcraft#9127).
+                if let Some(pg) = s("page").filter(|pg| !self.host_owns_document || crate::host_document::keeps_page(pg)) {
                     self.ui.backstage_page = pg.into();
                 }
                 if let Some(pane) = s("pane") {
@@ -1184,6 +1192,17 @@ impl WordApp {
             return None;
         }
         let error = tl!("No document is open. Create a document or open one first.").to_string();
+        self.status(error.clone());
+        Some(error)
+    }
+
+    /// A host that owns the document (storytold/wordcraft#9127) refuses what would replace, add or close one, whoever
+    /// asks: the ribbon, a shortcut, a script or an agent. The host's own delivery is let through.
+    fn host_document_error(&mut self, id: &str, params: &Value) -> Option<String> {
+        if !self.host_owns_document || !crate::host_document::refuses(id, Some(params)) {
+            return None;
+        }
+        let error = crate::host_document::refusal();
         self.status(error.clone());
         Some(error)
     }

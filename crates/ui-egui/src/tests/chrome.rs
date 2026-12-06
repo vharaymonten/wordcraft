@@ -380,6 +380,44 @@ fn start_screen_shows_file_home_and_esc_leaves_no_document() {
     assert!(!b.ui.backstage && b.has_document());
 }
 
+/// storytold/wordcraft#9127: a host that owns the document (`&file=minimal` on the web) edits only
+/// the one it sends. There is no Start screen; the host's file opens in place of the blank page; a
+/// document dropped later is refused while a picture still goes in; New, Open and Close are off and
+/// refused, whoever runs them.
+#[test]
+fn a_host_owned_document_is_the_only_one_the_window_edits() {
+    let mut a = app();
+    a.host_owns_document = true;
+    assert!(!a.start_screen(), "no Start screen: the host is sending its document");
+    assert!(!a.ui.backstage && a.has_document());
+    let (intake, sender) = craft::platform::open::FileIntake::new(craft::host::Wake::none());
+    a.services.intake = Some(intake);
+    let docx = |text: &str| wordcraft_engine::io::save_bytes("x.docx", &wordcraft_doc::Document::from_text(text)).unwrap();
+
+    // The host's file, as the web shell hands it over: bytes to open, not a drop.
+    sender.open_bytes("Letter.docx".into(), docx("Dear <<name>>").into());
+    a.drain_inbox();
+    assert!(body_text(&a).contains("Dear <<name>>"), "the host's document opened");
+    assert_eq!(a.session.documents().len(), 1, "in place of the blank page");
+
+    sender.dropped(vec![dropped_bytes("Other.docx", docx("Other")), dropped_bytes("logo.png", png_bytes([30, 30, 200, 255]))]);
+    a.drain_inbox();
+    assert!(body_text(&a).contains("Dear <<name>>") && a.session.documents().len() == 1, "the dropped document was refused");
+    assert_eq!(object_count(&mut a), 1, "the dropped picture went in");
+
+    for id in ["file.new", "file.newFromTemplate", "file.open", "file.close", "file.closeDocument"] {
+        assert!(a.run(id, json!({})).is_err(), "{id} is refused when the user runs it");
+        assert!(a.execute(id, json!({})).is_err(), "{id} is refused for a script");
+    }
+    assert_eq!(a.session.documents().len(), 1, "still the one document");
+    let mut h = harness(a);
+    h.run_steps(4);
+    for id in ["file.new", "file.open", "file.close", "view.newWindow"] {
+        assert!(!enabled(&h.ctx, id), "{id} is off");
+    }
+    assert!(enabled(&h.ctx, "file.save"), "Save stays on");
+}
+
 /// #1129: the empty window's File tab goes back to the Backstage with only Home, New, Open
 /// and Options; picking Blank document there opens one, ready for typing.
 #[test]

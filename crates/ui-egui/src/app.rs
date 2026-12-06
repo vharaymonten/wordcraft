@@ -147,6 +147,7 @@ impl WordApp {
             font_catalog: None,
             recovery_seen: false,
             no_document: None,
+            host_owns_document: false,
             parked: Default::default(),
             windows: windows::Windows::new(shown_document),
             closing: None,
@@ -302,8 +303,12 @@ impl WordApp {
     /// the back arrow shows an empty window with the ribbon greyed out, as Word does. Hosts call
     /// this after [`WordApp::apply_prefs`] when they have nothing to open; [`WordApp::new`] never
     /// does, so tests, `ui_shot` and windows opened for a document start in the editor. Returns
-    /// whether the Start screen shows.
+    /// whether the Start screen shows. A host that owns the document (storytold/wordcraft#9127) is about to send it, so
+    /// the window starts on a blank page instead.
     pub fn start_screen(&mut self) -> bool {
+        if self.host_owns_document {
+            return false;
+        }
         if self.ui.start_screen {
             self.ui.backstage = true;
             self.ui.backstage_page = "home".into();
@@ -404,7 +409,8 @@ impl WordApp {
             self.ui.backstage = false;
             self.sync_document();
         }
-        if !self.recovery_seen && self.session.recovery_ready() {
+        // A host that owns the document keeps it, so there is nothing of this window's to recover (storytold/wordcraft#9127).
+        if !self.recovery_seen && !self.host_owns_document && self.session.recovery_ready() {
             self.recovery_seen = true;
             if !self.session.recovery_documents().is_empty() && !self.session.dirty {
                 self.ui.backstage = true;

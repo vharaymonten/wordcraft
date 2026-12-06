@@ -875,6 +875,9 @@ impl WordApp {
             };
             *placed_picture = Self::placed_in_text(&r);
             r
+        } else if self.host_owns_document {
+            // A dropped document would replace or join the host's (storytold/wordcraft#9127); pictures, fonts and lists still go in.
+            Err(crate::host_document::refusal())
         } else if data.is_some() {
             self.run("file.open", with_data(json!({"path": name})))
         } else {

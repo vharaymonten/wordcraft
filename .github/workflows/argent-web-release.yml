@@ -1,0 +1,106 @@
+name: Argent web release
+
+# This fork's web build for Argent (vharaymonten/wordcraft): the browser app with the fork's
+# patches, zipped as wordcraft-web-<version>.zip the way packaging/web/package.sh zips upstream's,
+# and published as a release of this fork. Argent's scripts/fetch-craft.sh pins the zip by version
+# and SHA-256 (the release notes print it).
+#
+# Release: push a tag `v<upstream version>-argent.<n>`, e.g. `v0.20.1-argent.1`. The version is
+# set from the tag, so the app reports it too (`wordcraft:ready`'s appVersion).
+# Run by hand (Actions › Argent web release › Run workflow): the same build as an artifact only.
+#
+# Inputs match upstream's release build (storytold/craft-common-actions release.yml, job `web`):
+# craft-fonts at the ref upstream's .github/workflows/release.yml pins, and craft-i18n at
+# craft-i18n.rev. Bump CRAFT_FONTS_REF when that file's `craft-fonts-ref` moves.
+
+on:
+  push:
+    tags: ["v*-argent.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: argent-web-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CRAFT_FONTS_REF: b076417b5880bd4154bd22f00695b1d28c6bea83
+  TRUNK_VERSION: 0.21.14
+  TRUNK_SHA256: f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b
+
+jobs:
+  web:
+    name: Web (wasm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Only a tag publishes a release, so only then does the job need to write.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: argent-web
+      - name: Install trunk
+        run: |
+          url="https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          curl --proto '=https' --proto-redir =https -fsSL -o "$RUNNER_TEMP/trunk.tar.gz" "$url"
+          echo "$TRUNK_SHA256  $RUNNER_TEMP/trunk.tar.gz" | sha256sum -c -
+          tar -xz -C "$HOME/.cargo/bin" -f "$RUNNER_TEMP/trunk.tar.gz" trunk
+          trunk --version
+      - name: Check out craft-fonts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: ${{ env.CRAFT_FONTS_REF }}
+          path: craft-fonts
+          persist-credentials: false
+      - name: Read craft-i18n.rev
+        id: i18n
+        run: |
+          rev=$(tr -d '[:space:]' < craft-i18n.rev)
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "::error file=craft-i18n.rev::expected one commit SHA, found '$rev'"; exit 1; }
+          echo "rev=$rev" >>"$GITHUB_OUTPUT"
+      - name: Check out craft-i18n
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-i18n
+          ref: ${{ steps.i18n.outputs.rev }}
+          path: craft-i18n
+          persist-credentials: false
+      - name: Version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cargo xtask version set "${GITHUB_REF_NAME#v}"
+      - name: Build and zip
+        env:
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+          CRAFT_I18N_DIR: ${{ github.workspace }}/craft-i18n
+          CRAFT_I18N_REQUIRED: "1"
+        run: packaging/web/package.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: argent-web
+          path: dist/release/*.zip
+          if-no-files-found: error
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          zip="dist/release/wordcraft-web-${version}.zip"
+          sum=$(sha256sum "$zip" | cut -d' ' -f1)
+          gh release create "$GITHUB_REF_NAME" "$zip" --repo "$GITHUB_REPOSITORY" --title "WordCraft web ${version} (Argent)" --notes "Web build of ${GITHUB_SHA} for Argent.
+
+          scripts/fetch-craft.sh: wordcraft ${version} ${sum} doc"

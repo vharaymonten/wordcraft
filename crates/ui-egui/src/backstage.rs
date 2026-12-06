@@ -172,6 +172,11 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
     if !has_document && !works_without_document(&app.ui.backstage_page) {
         app.ui.backstage_page = "home".into();
     }
+    // A host-owned document's File (storytold/wordcraft#9127) opens on Info, the first page it keeps ("save" runs Save).
+    let host_owns_document = app.host_owns_document;
+    if host_owns_document && (!crate::host_document::keeps_page(&app.ui.backstage_page) || app.ui.backstage_page == "save") {
+        app.ui.backstage_page = "info".into();
+    }
     while let Some((command, _)) = cx.take_command::<BackstagePageCommand>() {
         match command {
             BackstagePageCommand::Back => {
@@ -193,7 +198,7 @@ pub(crate) fn show(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp) {
     let show_discord = app.ui.show_discord;
     // The row starts at the reading start, so the side menu is at the right in a mirrored interface.
     let _ = Row::new().fill().show(ui, |ui, _| {
-        side_menu(ui, band, &current, has_document, show_discord, &choice);
+        side_menu(ui, band, &current, MenuRows { has_document, host_owns_document }, show_discord, &choice);
         let print = current == "print";
         // Stacked rows' spacing between a page's controls, as production's (Browse… over Browse in WordCraft…).
         // The page stands on the window's background (production's `t.ribbon`, #f9f9f9 light), not the white panel,
@@ -239,10 +244,19 @@ fn page_body(ui: &mut Ui, app: &mut WordApp, page: &str) {
     }
 }
 
+/// Which page rows the side menu shows, and which of them work.
+#[derive(Clone, Copy)]
+struct MenuRows {
+    /// A document is open: without one (#1129) only the pages that work without one are on.
+    has_document: bool,
+    /// A host owns the document (storytold/wordcraft#9127): only the pages it keeps are shown.
+    host_owns_document: bool,
+}
+
 /// The side menu: Back, one button per page (the page buttons are one inspected region, from which
 /// the keytips take their rects), then About and the community link unless the user turned the
 /// community button off, as the title bar's pill does.
-fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, show_discord: bool, choice: &MenuChoice) {
+fn side_menu(ui: &mut Ui, band: f32, current: &str, rows: MenuRows, show_discord: bool, choice: &MenuChoice) {
     // At least the side menu's width and as tall as the window, About at its foot (production's 200 pt full-height
     // rail); its rows are the side menu place's (production's 38 pt rows of 14 pt names).
     let _ = Stack::new()
@@ -285,7 +299,7 @@ fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, show_dis
                     |overrides| {
                         overrides.values.set(ControlPlace::SideMenu);
                     },
-                    |ui| page_rows(ui, current, has_document, choice),
+                    |ui| page_rows(ui, current, rows, choice),
                 );
             });
         });
@@ -313,10 +327,14 @@ fn footer_links(ui: &mut Ui, show_discord: bool, choice: &MenuChoice) {
 }
 
 /// The side menu's page rows, one full-width button per page.
-fn page_rows(ui: &mut Ui, current: &str, has_document: bool, choice: &MenuChoice) {
+fn page_rows(ui: &mut Ui, current: &str, rows: MenuRows, choice: &MenuChoice) {
     for (id, name, icon) in PAGES {
+        // A host-owned document (storytold/wordcraft#9127) has no Home, New, Open, Recover or Close.
+        if rows.host_owns_document && !crate::host_document::keeps_page(id) {
+            continue;
+        }
         // No document open (#1129): Info, Save, Save As, Print and Export are greyed out.
-        let on = has_document || works_without_document(id);
+        let on = rows.has_document || works_without_document(id);
         let row = Button::new(label(name))
             .id_salt(("backstage-page", id))
             .icon(crate::icons::spec(icon))
@@ -337,6 +355,10 @@ fn page_rows(ui: &mut Ui, current: &str, has_document: bool, choice: &MenuChoice
 /// pages that work without one open.
 pub(crate) fn go_to_page(app: &mut WordApp, id: &str) {
     if !app.has_document() && !works_without_document(id) {
+        return;
+    }
+    // A host-owned document's File has only its own pages (storytold/wordcraft#9127), whoever asks for another.
+    if app.host_owns_document && !crate::host_document::keeps_page(id) {
         return;
     }
     match id {

@@ -16,11 +16,15 @@ use super::{Value, WordApp, json};
 /// Whether command `id` can run now, and the engine's reason when it can't.
 ///
 /// One rule for every surface: no document open (#1129) leaves only what opens one, Help and the
-/// settings; engine commands answer for themselves; the interface commands that depend on state
+/// settings; a host that owns the document (storytold/wordcraft#9127) turns off what would replace, add or close
+/// one; engine commands answer for themselves; the interface commands that depend on state
 /// (Zotero, link text box, crop) say so; every other `ui.*` command is enabled.
 fn gate(app: &WordApp, id: &str) -> (bool, Option<&'static str>) {
     if !app.has_document() && !super::commands::works_without_document(id) {
         return (false, None);
+    }
+    if let Some(reason) = host_document_gate(app, id) {
+        return (false, Some(reason));
     }
     match app.session.registry.get(id) {
         Some(_) => {
@@ -138,8 +142,16 @@ fn gate_registered(app: &WordApp, id: &str) -> (bool, Option<&'static str>) {
     if !app.has_document() && !super::commands::works_without_document(id) {
         return (false, None);
     }
+    if let Some(reason) = host_document_gate(app, id) {
+        return (false, Some(reason));
+    }
     let reason = app.session.why_disabled(id);
     (reason.is_none(), reason)
+}
+
+/// Why a host that owns the document turns command `id` off (storytold/wordcraft#9127), if it does.
+fn host_document_gate(app: &WordApp, id: &str) -> Option<&'static str> {
+    (app.host_owns_document && crate::host_document::refuses(id, None)).then_some(crate::host_document::REFUSAL)
 }
 
 /// The framework edit commands the app's engine commands of the same id run through: the linked set owns their

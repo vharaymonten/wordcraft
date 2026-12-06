@@ -136,7 +136,15 @@ fn autosave(app: &mut WordApp, ui: &mut Ui) -> egui::Rect {
 /// The user's Quick Access Toolbar commands, then the menu button that customizes it (#376); returns the rect they
 /// took.
 fn quick_access(app: &mut WordApp, ui: &mut Ui) -> Option<egui::Rect> {
-    let ids: Vec<String> = app.session.ribbon.qat().into_iter().map(str::to_string).collect();
+    // A host-owned document (storytold/wordcraft#9127) leaves out New and Open rather than greying them.
+    let ids: Vec<String> = app
+        .session
+        .ribbon
+        .qat()
+        .into_iter()
+        .filter(|id| !(app.host_owns_document && crate::host_document::refuses(id, None)))
+        .map(str::to_string)
+        .collect();
     let ctx = ui.ctx().clone();
     let mut rects = Vec::new();
     // The buttons are an inspected region, so the keytips badge them.
